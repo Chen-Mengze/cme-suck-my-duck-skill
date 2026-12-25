@@ -108,8 +108,8 @@ agent_created: true
 | `signature_filter` | `--signature-filter "put(Object, Object);remove(Object)"` | 只关注少数签名，如 Map 的 put/remove | 匹配的是包装类里 `logModify/logQuery/logIteration` 的**精确签名字符串**，不是 Java 方法声明；分号分隔，与 `log_strategy` 叠加 |
 | `output_class_binary` | `--output-class-binary true`（多目标用 `dump-classes`） | **只要需要查特定类的字节码，就用它把 class 吐出来**；也用于日志异常地空时核对是否出现 `Type.construct` / `TraceLogger.info` / `TraceIdGenerator` 调用 | 产物写到 JVM 工作目录的 `<目标类简名>.class`；多个 `-javaagent` 共用全局 `-D` 开关，必须同一模式；复现后收集所有 `.class` 打包上传；不是修复手段 |
 | `inject_directly_return` | `--inject-directly-return true` | 短时隔离实验：让注入方法入口直接返回默认值（`V`→无返回、数值→0、对象→null），观察依赖它的行为 | **此开关下不再写 Trace 日志**，且改变了目标方法的真实行为；只用于临时定位实验，禁止作为常规取证或修复交付 |
-| `trace_message_factory` | `--trace-message-factory "182;java/lang/Thread;getName;Ljava/lang/String?;false"` | 注入方法模式下，把某方法的返回值写进 Trace 消息，用来标记状态（如线程名、配置值） | 格式 `opcode;类;方法;返回类型;是否接口`；opcode 仅 `178` INVOKESTATIC 与 `182` INVOKEVIRTUAL（182 用实例 `ALOAD 0`，方法须在目标类实例上）；返回类型的 `;` 写成 `?`；仅 `inject` 模式生效 |
-| `trace_id_updater` | `--trace-id-updater "java/lang/Thread;run"` | 希望跨多个方法调用把记录串成同一 traceId 时 | 给指定方法入口注入 `TraceIdGenerator.updateTraceId()`；与 `trace_message_factory` 搭配可同时标记来源和状态 |
+| `trace_message_factory` | `--trace-message-factory "<opcode>;<类内部名>;<方法>;<返回类型>;<isInterface>"` | 注入方法模式下，把某方法的返回值写进 Trace 消息，用来标记状态 | 格式 `opcode;类;方法;返回类型;是否接口`；opcode 仅 `178` INVOKESTATIC 与 `182` INVOKEVIRTUAL（182 用实例 `ALOAD 0`，方法须在目标类实例上）；返回类型的 `;` 写成 `?`；目标类与方法须现场核实；仅 `inject` 模式生效 |
+| `trace_id_updater` | `--trace-id-updater "<类内部名>;<方法>"` | 希望跨多个方法调用把记录串成同一 traceId 时 | 给指定方法入口注入 `TraceIdGenerator.updateTraceId()`；与 `trace_message_factory` 搭配可同时标记来源和状态 |
 | `transform_to_thread_safe`（鸵鸟模式） | `--transform-to-thread-safe true --user-confirmed-workaround` | **仅**用户明确说明要实际规避问题时 | 把容器换成同步包装、停止 Trace 记录；**永不用于排查/补采**，脚本无确认标志会拒绝生成 |
 
 示例（均需先完成字段/方法来源核实）：
@@ -126,11 +126,11 @@ python build_agent_args.py container \
   --class <类内部名> --field <字段名> --type List --phase static \
   --verified-source "用户 jar javap" --output-class-binary true
 
-# 3) 方法入口 + 返回值追踪：记录 Thread.getName() 的返回值作为 Trace 消息
+# 3) 方法入口 + 返回值追踪：记录指定方法的返回值作为 Trace 消息
 python build_agent_args.py inject \
-  --class java/lang/Thread --method "run()V" --method-source "OpenJDK 源码" \
-  --trace-id-updater "java/lang/Thread;run" \
-  --trace-message-factory "182;java/lang/Thread;getName;Ljava/lang/String?;false"
+  --class <类内部名> --method "<方法名+描述符>" --method-source "<来源>" \
+  --trace-id-updater "<类内部名>;<方法>" \
+  --trace-message-factory "<opcode>;<类内部名>;<方法>;<返回类型>;<isInterface>"
 
 # 4) 短时隔离实验：让目标方法直接返回，不写 Trace 日志
 python build_agent_args.py inject \
@@ -173,27 +173,28 @@ python build_agent_args.py dump-classes \
 
 **目标类由 bootstrap classloader 加载时，必须把 agent jar 与 asm、gson 一起追加到 `-Xbootclasspath/a:`，否则插桩不生效。** `-Xbootclasspath/a:` 与 `-javaagent` 两者都要有，缺一不可。
 
-用户示例（Modrinth 1.2.0）：下载 `https://modrinth.com/mod/cme-is-bad/version/1.2.0`，把 `CMESuckMyDuck-1.2.0.jar` 放进 `mods/` 且**不要改名**；在「Java 虚拟机参数」里加入（不含引号）：
+通用参数形态（jar 路径、依赖版本、目标类与方法均按本次报送方实例现场填写，不套固定案例）：
 
 ```
--Xbootclasspath/a:./mods/CMESuckMyDuck-1.2.0.jar;D:\game\minecraft\.minecraft\libraries\org\ow2\asm\asm\9.10.1\asm-9.10.1.jar;D:\game\minecraft\.minecraft\libraries\com\google\code\gson\gson\2.14.0\gson-2.14.0.jar -Dcme_suck_my_duck.trace_message_factory=182;java/lang/Thread;getName;Ljava/lang/String?;false -Dcme_suck_my_duck.inject_method=true -javaagent:mods/CMESuckMyDuck-1.2.0.jar=java/lang/Thread;start()V
+-Xbootclasspath/a:<agent jar>;<asm jar>;<gson jar> -Dcme_suck_my_duck.inject_method=true -javaagent:<agent jar>=<目标类>;<方法名或方法名+描述符>
 ```
 
-再次启动游戏，崩溃后发新的游戏崩溃信息。生成命令：
+生成命令（目标类、方法与依赖路径须现场核实后填入）：
 
 ```bash
 python build_agent_args.py inject \
-  --jar mods/CMESuckMyDuck-1.2.0.jar \
-  --class java/lang/Thread --method "start()V" --method-source "OpenJDK 源码" \
-  --boot-classpath "./mods/CMESuckMyDuck-1.2.0.jar;<报送方实例>\libraries\org\ow2\asm\asm\<版本>\asm-<版本>.jar;<报送方实例>\libraries\com\google\code\gson\gson\<版本>\gson-<版本>.jar" \
-  --trace-message-factory "182;java/lang/Thread;getName;Ljava/lang/String?;false"
+  --jar <agent jar 路径> \
+  --class <bootstrap 类内部名> --method "<方法名或方法名+描述符>" --method-source "<来源>" \
+  --boot-classpath "<agent jar>;<asm jar>;<gson jar>"
 ```
 
 要点：
 
 - `-Xbootclasspath/a:` 路径分隔 Windows 用 `;`、Unix 用 `:`；顺序为 agent jar → asm → gson。
-- 路径来自**报送方实例**的 `.minecraft/libraries`；示例里的 `D:\game\...`、asm 9.10.1、gson 2.14.0 只作字符串证据，**不用本机同名文件替代或核对**。
+- 路径取报送方实例的实际 jar 与 `.minecraft/libraries`（或对应实例库目录）中实际存在的 asm、gson 版本，**不用本机同名文件替代或核对**；jar 文件名以用户实际部署文件为准，不擅自重命名。
 - 脚本对 `java/`、`javax/`、`jdk/`、`sun/`、`com/sun/` 目标强制要求 `--boot-classpath`，缺失会直接拒绝生成。
+- 目标类与方法名／描述符必须从指定来源现场核实，不得凭记忆填写；命名空间与目标 JVM 实际加载的一致。
+- 复现后要求上传新的崩溃信息与 `CMESuckMyDuck.log`（含轮转的 `CMESuckMyDuck-old.log`）；措辞限定为「补采运行时证据，非修复方案」。
 
 ### 4. 核对启动脚本
 

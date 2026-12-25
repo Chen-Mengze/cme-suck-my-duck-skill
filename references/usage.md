@@ -70,7 +70,7 @@ README 声称「目前只支持 List / Set / Map / Int2ObjectMap / Object2IntMap
 | `-Dcme_suck_my_duck.inject_method=<bool>` | `false` | 切到注入方法模式，agentArg 改为 `<类>;<方法>`。 |
 | `-Dcme_suck_my_duck.inject_directly_return=<bool>` | `false` | 注入后方法入口直接按返回类型返回默认值（`V`→RETURN、数值→0、对象→null），**不写 Trace 日志**。README 只提到参数名未提语义。 |
 | `-Dcme_suck_my_duck.trace_id_updater=<类>;<方法>` | `null` | 给指定方法入口加 `TraceIdGenerator.updateTraceId()`，便于把跨方法调用串成同一 traceId。 |
-| `-Dcme_suck_my_duck.trace_message_factory=<opcode>;<类>;<方法>;<返回类型>;<isInterface>` | `null` | 注入方法模式下用该方法返回值作为 Trace 消息。opcode 仅支持 `182`（INVOKEVIRTUAL，需实例 `ALOAD 0`）与 `178`（INVOKESTATIC）；返回类型的 `;` 写成 `?`（如 `Ljava/lang/String?`）。源码示例：`-Dcme_suck_my_duck.trace_message_factory=182;java/lang/Thread;getName;Ljava/lang/String?;false` 配 `-javaagent:...=java/lang/Thread;start()V`。README 未记载。 |
+| `-Dcme_suck_my_duck.trace_message_factory=<opcode>;<类>;<方法>;<返回类型>;<isInterface>` | `null` | 注入方法模式下用该方法返回值作为 Trace 消息。opcode 仅支持 `182`（INVOKEVIRTUAL，需实例 `ALOAD 0`）与 `178`（INVOKESTATIC）；返回类型的 `;` 写成 `?`（如 `Ljava/lang/String?`）；目标类与方法须现场核实，且须与目标 JVM 命名空间一致。README 未记载。 |
 | `-Dcme_suck_my_duck.local_var_index=<int>` | `null` | 切到局部变量模式，agentArg 为 `<类>;<方法>;<类型>`；负数被拒绝。 |
 | `-Dcme_suck_my_duck.match_local_index=<int>` | `-1`（每个匹配 ASTORE 都包） | 同一槽位被多次 ASTORE 复用时，指定第几个（0 起）匹配项。 |
 | `-Dcme_suck_my_duck.stop_logging_if_exception_created=<bool>` | `true` | 默认 `TracedException` 创建时调用 `logger.fatal` 写出并停止日志线程；设 `false` 才**继续**记录。README 写成「false 停止记录」，与代码相反。 |
@@ -118,28 +118,29 @@ README 声称「目前只支持 List / Set / Map / Int2ObjectMap / Object2IntMap
 
 **规则：目标类由 bootstrap classloader 加载时，必须把 agent jar 与 asm、gson 一起追加到 `-Xbootclasspath/a:`，否则插桩不生效；`-Xbootclasspath/a:` 与 `-javaagent` 两者缺一不可。**
 
-用户示例（Modrinth 1.2.0）：下载 `https://modrinth.com/mod/cme-is-bad/version/1.2.0`，`CMESuckMyDuck-1.2.0.jar` 放进 `mods/` 且**不改名**；「Java 虚拟机参数」加入（不含引号）：
+通用参数形态（jar 路径、依赖版本、目标类与方法均按本次报送方实例现场填写，不套固定案例）：
 
 ```
--Xbootclasspath/a:./mods/CMESuckMyDuck-1.2.0.jar;D:\game\minecraft\.minecraft\libraries\org\ow2\asm\asm\9.10.1\asm-9.10.1.jar;D:\game\minecraft\.minecraft\libraries\com\google\code\gson\gson\2.14.0\gson-2.14.0.jar -Dcme_suck_my_duck.trace_message_factory=182;java/lang/Thread;getName;Ljava/lang/String?;false -Dcme_suck_my_duck.inject_method=true -javaagent:mods/CMESuckMyDuck-1.2.0.jar=java/lang/Thread;start()V
+-Xbootclasspath/a:<agent jar>;<asm jar>;<gson jar> -Dcme_suck_my_duck.inject_method=true -javaagent:<agent jar>=<目标类>;<方法名或方法名+描述符>
 ```
 
-再次启动，崩溃后上传新的崩溃信息。生成命令：
+生成命令（目标类、方法与依赖路径须现场核实后填入）：
 
 ```bash
 python build_agent_args.py inject \
-  --jar mods/CMESuckMyDuck-1.2.0.jar \
-  --class java/lang/Thread --method "start()V" --method-source "OpenJDK 源码" \
-  --boot-classpath "./mods/CMESuckMyDuck-1.2.0.jar;<报送方实例>\libraries\org\ow2\asm\asm\<版本>\asm-<版本>.jar;<报送方实例>\libraries\com\google\code\gson\gson\<版本>\gson-<版本>.jar" \
-  --trace-message-factory "182;java/lang/Thread;getName;Ljava/lang/String?;false"
+  --jar <agent jar 路径> \
+  --class <bootstrap 类内部名> --method "<方法名或方法名+描述符>" --method-source "<来源>" \
+  --boot-classpath "<agent jar>;<asm jar>;<gson jar>"
 ```
 
 要点：
 
 - `-Xbootclasspath/a:` 分隔符 Windows 为 `;`、Unix 为 `:`；顺序 agent jar → asm → gson。
-- 路径取报送方实例的实际 `.minecraft/libraries`；示例里的 `D:\game\...`、asm 9.10.1、gson 2.14.0 只作字符串证据，不用本机同名文件核对或替代。
+- 路径取报送方实例的实际 jar 与 `.minecraft/libraries`（或对应实例库目录）中实际存在的 asm、gson 版本，**不用本机同名文件核对或替代**；jar 文件名以用户实际部署文件为准，不擅自重命名。
 - 脚本对 `java/`、`javax/`、`jdk/`、`sun/`、`com/sun/` 目标强制 `--boot-classpath`，缺失即拒绝生成。
+- 目标类与方法名／描述符必须从指定来源现场核实，不得凭记忆填写；命名空间与目标 JVM 实际加载的一致。
 - Java 9+ 的模块系统不改变该需求：bootstrap 加载器仍看不到系统类路径上的 agent 类，故仍需追加 bootclasspath。
+- 复现后要求上传新的崩溃信息与 `CMESuckMyDuck.log`（含轮转的 `CMESuckMyDuck-old.log`）；措辞限定为「补采运行时证据，非修复方案」。
 
 ## 8. README 与源码差异速查
 
