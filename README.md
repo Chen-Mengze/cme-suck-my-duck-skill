@@ -8,7 +8,7 @@
 
 ## 项目定位
 
-本仓库是**通用化的 Skill 定义与参数生成工具**，不包含 agent jar 本体，也不包含上游源码。上游 `Viola-Siemens/CME-Suck-My-Duck` 是 AGPL-3.0 的模组/Java Agent 实现；本仓库是独立的 MIT Skill 定义，仅提供调用规则、已核实配方与参数生成脚本，jar 由使用者自行部署到目标实例。
+本仓库是**通用化的 Skill 定义与参数生成工具**，不包含 agent jar 本体，也不包含上游源码。上游 `Viola-Siemens/CME-Suck-My-Duck` 是 AGPL-3.0 的模组/Java Agent 实现；本仓库是独立的 MIT Skill 定义，仅提供调用规则、字段目标核实规范与参数生成脚本（不自带已核实条目，须从指定来源现场核实），jar 由使用者自行部署到目标实例。
 
 | 维度 | 说明 |
 | --- | --- |
@@ -38,7 +38,7 @@
 ├── SKILL.md                    # Skill 定义：核心原则、能力选择、取证流程与判读口径
 ├── references/
 │   ├── usage.md                # 与上游源码逐项核对的参数用法与差异
-│   └── recipes.md              # 已核实配方与实测坑位
+│   └── recipes.md              # 字段目标核实规范（不自带已核实条目）
 ├── scripts/
 │   └── build_agent_args.py     # 参数生成脚本
 ├── LICENSE                     # MIT License

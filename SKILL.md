@@ -67,7 +67,7 @@ agent_created: true
 
 ### 2. 核实字段/方法名（硬门槛）
 
-字段名与描述符只允许来自四个来源：目标 MOD 或 MC 的公开代码仓库、用户 jar 的 `javap`、linkie、mappings.dev；或 `references/recipes.md` 中已核实的目标。**禁止凭记忆写 SRG / intermediary / official 名**——写错不会报错，只会静默不插桩。
+字段名与描述符只允许来自四个指定来源：目标 MOD 或 MC 的公开代码仓库、用户 jar 的 `javap`、linkie、mappings.dev；**本 Skill 不自带已核实条目，必须从上述来源现场核实**。**禁止凭记忆写 SRG / intermediary / official 名**——写错不会报错，只会静默不插桩。
 
 - 核实不成功时输出「字段名未核实」并停止生成参数，不猜名字。
 - 调用脚本必须传 `--verified-source`（注明四个来源之一及具体出处），脚本会把来源写进输出以便复核。
@@ -218,5 +218,5 @@ python build_agent_args.py inject \
 ## 资源
 
 - `references/usage.md`：源码逐项核对后的参数、系统属性、类型/描述符、日志轮转与 README 过期点对照。
-- `references/recipes.md`：已核实字段目标表（含 MC 1.20.1 Forge `SoundEngine;f_120226_;Map;nonstatic` 等已核实条目；未核实目标禁止凭记忆写入）。
+- `references/recipes.md`：字段目标核实规范（不自带已核实条目；必须从四个指定来源现场核实并注明出处，未核实目标禁止凭记忆写入）。
 - `scripts/build_agent_args.py`：参数生成与校验；先核实字段再运行。`dump-classes` 子命令专用于多目标 `.class` 导出。
