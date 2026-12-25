@@ -1,13 +1,14 @@
-# cme-suck-my-duck
+# cme-suck-my-duck-skill
 
 > Java / Minecraft 运行时取证 Skill：按诊断目标生成 `-javaagent` 补采参数、核实字段与方法名、判读 `CMESuckMyDuck.log`。
+> 仓库名带 `-skill` 后缀，以与上游模组源码仓库 [Viola-Siemens/CME-Suck-My-Duck](https://github.com/Viola-Siemens/CME-Suck-My-Duck) 明确区分；Skill 标识仍为 `cme-suck-my-duck`。
 > 名称 `cme-suck-my-duck` 为历史遗留；实际能力覆盖 CME / IOOBE 容器写入追踪、方法入口与返回值追踪、日志筛选、插桩核验与字节码导出。
 
 ---
 
 ## 项目定位
 
-本仓库是**通用化的 Skill 定义与参数生成工具**，不包含 agent jar 本体。jar 由使用者自行部署到目标实例，仓库只提供调用规则、已核实配方与参数生成脚本。
+本仓库是**通用化的 Skill 定义与参数生成工具**，不包含 agent jar 本体，也不包含上游源码。上游 `Viola-Siemens/CME-Suck-My-Duck` 是 AGPL-3.0 的模组/Java Agent 实现；本仓库是独立的 MIT Skill 定义，仅提供调用规则、已核实配方与参数生成脚本，jar 由使用者自行部署到目标实例。
 
 | 维度 | 说明 |
 | --- | --- |
