@@ -1,6 +1,6 @@
 ---
 name: cme-suck-my-duck
-description: 当 Minecraft / Java 程序需要运行时取证时使用本 skill：从 ConcurrentModificationException / IndexOutOfBoundsException 迭代器失效定位「谁改了容器」，也可用方法入口注入、局部变量容器包装、返回值追踪、日志筛选与插桩类导出来追踪非并行的调用来源。依据 Viola-Siemens/CME-Suck-My-Duck 仓库实际代码（v1.2.1；README 已过期）生成 -javaagent 参数，核实字段/方法名，执行容器/注入/局部变量三模式（CME 定位修改者只需容器单趟，其 [Modify] 记录自带线程名与栈），核对启动脚本并判读 CMESuckMyDuck.log。核心定位：大部分需要二次补采线索的报错都可用本 agent 按目标选能力达成目的。触发词：CME、并发修改、迭代器失效、checkForComodification、IOOBE、CMESuckMyDuck、javaagent、方法入口追踪、trace_id_updater、log_strategy、signature_filter、trace_message_factory、字节码导出、class 文件、dump-classes、bootstrap、bootclasspath、java/lang/Thread、二次补采、线索不足、运行时行为。
+description: 当 Minecraft / Java 程序需要运行时取证时使用本 skill：从 ConcurrentModificationException / IndexOutOfBoundsException 迭代器失效定位「谁改了容器」，也可用方法入口注入、局部变量容器包装、返回值追踪、日志筛选与插桩类导出来追踪非并行的调用来源。依据 Viola-Siemens/CME-Suck-My-Duck 仓库实际代码（v1.2.1；上游 README 已过期）与 MC 百科最新准确说明 https://www.mcmod.cn/class/17502.html 生成 -javaagent 参数，核实字段/方法名，执行容器/注入/局部变量三模式（CME 定位修改者只需容器单趟，其 [Modify] 记录自带线程名与栈），核对启动脚本并判读 CMESuckMyDuck.log。核心定位：大部分需要二次补采线索的报错都可用本 agent 按目标选能力达成目的。触发词：CME、并发修改、迭代器失效、checkForComodification、IOOBE、CMESuckMyDuck、javaagent、方法入口追踪、trace_id_updater、log_strategy、signature_filter、trace_message_factory、字节码导出、class 文件、dump-classes、bootstrap、bootclasspath、java/lang/Thread、二次补采、线索不足、运行时行为。
 agent_created: true
 ---
 

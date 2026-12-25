@@ -2,6 +2,8 @@
 
 来源：`https://github.com/Viola-Siemens/CME-Suck-My-Duck`，`main` 分支源码（`build.gradle` version 1.2.1，`SharedConstants.VERSION` = 1.2.1）。GitHub Releases 最新产物为 v1.1.0：`CMESuckMyDuck-1.1.0.jar`，发布于 2025-10-13；Modrinth 另有 1.2.0：`CMESuckMyDuck-1.2.0.jar`（`https://modrinth.com/mod/cme-is-bad/version/1.2.0`）。生成参数时以用户实际 jar 文件名为准，不要擅自重命名。
 
+**说明来源优先级**：上游仓库 README 已过期，不得作为参数口径；模组参数与系统属性的最新准确说明见 MC 百科 `https://www.mcmod.cn/class/17502.html`，并与本页源码核对结果交叉验证。
+
 本工具是通用的**二次线索采集器**，不限于 CME：大部分需要二次补采的报错（静态日志不足以定责或反推逻辑）都能按目标选能力——导出类字节码反推逻辑、监视函数入口与返回值、监视容器写入/迭代/查询、按值或签名筛日志、串联 traceId、核验插桩是否命中。已有专用补采路径（Recipe Output、Mixin 导出、jstack 等）按各自规则走，不互相替代。
 
 ## 1. 启动参数形态

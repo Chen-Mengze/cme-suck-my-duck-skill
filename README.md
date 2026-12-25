@@ -12,7 +12,7 @@
 | 维度 | 说明 |
 | --- | --- |
 | 适用场景 | 静态日志不足以定责或反推逻辑时的二次运行时取证 |
-| 上游实现 | [Viola-Siemens/CME-Suck-My-Duck](https://github.com/Viola-Siemens/CME-Suck-My-Duck)（以源码为准，README 已过期） |
+| 上游实现 | [Viola-Siemens/CME-Suck-My-Duck](https://github.com/Viola-Siemens/CME-Suck-My-Duck) —— 上游 README 已过期，不得作为参数口径；模组参数与系统属性的最新准确说明见 [MC 百科](https://www.mcmod.cn/class/17502.html)（并与源码交叉核对） |
 | 配套规则 | [Minecraft Errors Help AI Workspace](https://github.com/Chen-Mengze/Minecraft-Errors-Help-AI-Workspace) |
 | 许可 | MIT |
 
