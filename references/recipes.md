@@ -7,7 +7,12 @@
 3. linkie
 4. mappings.dev
 
-禁止凭记忆、历史案例或本仓库示例推断 SRG / intermediary / official 名；字段名或描述符写错不会报错，只会静默不插桩，日志看似正常但没有修改记录。字段的 mapping 命名体系（SRG / intermediary / official）必须与报送方的加载器与 MC 版本一致。
+禁止凭记忆、历史案例或本仓库示例推断 SRG / intermediary / official 名。写错时的实际表现分两类：
+
+- **类名或字段名写错**：不会报错，`WrapContainerTransformer` 静默不插桩（日志中只有 `Found class ...`、DEBUG 级 `Visit field ...`，无 `Injected.` 与修改记录）。
+- **字段名匹配但类型 descriptor 或 `phase`（static/nonstatic）不符**：`WrapContainerTransformer` 输出 ERROR 级 `Failed to verify type/phase. Expected: ... Found: ...`，并置 `exit=true` 停止 `CMESuckMyDuck-Log` 日志线程（不退出 JVM），此后不再记录容器操作。
+
+字段的 mapping 命名体系（SRG / intermediary / official）必须与报送方的加载器与 MC 版本一致。
 
 ## 核实结果记录格式
 
