@@ -12,7 +12,7 @@
 | 维度 | 说明 |
 | --- | --- |
 | 适用场景 | 静态日志不足以定责或反推逻辑时的二次运行时取证 |
-| 上游实现 | [Viola-Siemens/CME-Suck-My-Duck](https://github.com/Viola-Siemens/CME-Suck-My-Duck) —— 上游 README 已过期，不得作为参数口径；模组参数与系统属性的最新准确说明见 [MC 百科](https://www.mcmod.cn/class/17502.html)（并与源码交叉核对） |
+| 上游实现 | [Viola-Siemens/CME-Suck-My-Duck](https://github.com/Viola-Siemens/CME-Suck-My-Duck)（AGPL-3.0）—— 上游 README 已过期，不得作为参数口径；模组参数与系统属性的最新准确说明见 [MC 百科](https://www.mcmod.cn/class/17502.html)（并与源码交叉核对） |
 | 配套规则 | [Minecraft Errors Help AI Workspace](https://github.com/Chen-Mengze/Minecraft-Errors-Help-AI-Workspace) |
 | 许可 | MIT |
 
@@ -59,6 +59,6 @@
 
 ## 许可
 
-本项目以 [MIT License](LICENSE) 开源。
+本项目以 [MIT License](LICENSE) 开源，许可范围覆盖自有 Skill 定义、文档与参数生成脚本；**不含上游 `CMESuckMyDuck` 源码或 jar 二进制**。上游项目依其 [AGPL-3.0](https://github.com/Viola-Siemens/CME-Suck-My-Duck/blob/main/LICENSE) 独立许可，jar 由使用者自行获取；本仓库仅生成 JVM 参数与判读日志，不分发、不修改上游程序。若未来并入或修改上游源码，对应部分须改以 AGPL-3.0 提供。
 
 Copyright (c) 2026 陈梦泽 (Chen-Mengze)
