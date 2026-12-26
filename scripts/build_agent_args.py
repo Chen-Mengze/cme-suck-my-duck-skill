@@ -46,6 +46,20 @@ LOG_STRATEGIES = [
 ]
 DEFAULT_JAR = "mods/CMESuckMyDuck-1.1.0.jar"
 
+# 运行时命名空间签名：方法名前缀 -> 同体系字段名前缀。
+# 来源：Forge 1.17+ 的生产 SRG 由 Mojang 官方映射衍生，方法 m_<id>_ / 字段 f_<id>_；
+# Forge <=1.16.5 SRG 为 func_<id> / field_<id>；Fabric intermediary 为 method_<id> / field_<id>。
+# mappings.dev 等站并列显示 MCP 语义名 field_<id> 与官方 f_<id>_，不能按列名直觉取。
+NAMESPACE_SIGNATURES = {
+    "srg17": ("m_", "f_", "Forge 1.17+ 生产 SRG（Mojang 官方映射衍生）"),
+    "official": ("m_", "f_", "Mojang 官方编号映射（1.14–1.20.4）"),
+    "srg16": ("func_", "field_", "Forge ≤1.16.5 生产 SRG"),
+    "intermediary": ("method_", "field_", "Fabric intermediary"),
+    "named": (None, None, "语义名映射（Yarn / Mojang 1.20.5+ / MCP 语义名）"),
+}
+MAPPING_SITE_HINTS = ("mappings.dev", "linkie", "mappings.mcio.dev", "mappings.xhyrom.dev")
+OFFICIAL_TSRG_HINT = "MinecraftForge 官方 MCPConfig 的 config/joined.tsrg（srg 列）或用户 jar javap"
+
 
 def die(message):
     print("ERROR: " + message, file=sys.stderr)
@@ -77,6 +91,74 @@ def verify_field_name(field, source):
         die("字段名未核实：请通过 --verified-source 注明公开代码仓库/javap/linkie/mappings.dev 来源")
     if ";" in field or any(ch.isspace() for ch in field):
         die("字段名不合法：" + field)
+
+
+def is_mc_java_class(cls):
+    normalized = normalize_class(cls)
+    # bootstrap / 非 MC 类不做 MC 映射命名空间校验
+    return not normalized.startswith(("java/", "javax/", "jdk/", "sun/", "com/sun/"))
+
+
+def infer_namespace_from_method(method):
+    """从崩溃栈实际显示的方法名前缀反推运行时命名空间。"""
+    if not method:
+        return None
+    m = normalize_method(method)
+    base = m.split("(")[0].rsplit("/", 1)[-1]
+    if base.startswith("m_"):
+        return "srg17"   # 1.17+ Forge SRG 与 Mojang 官方编号映射同为 m_ / f_
+    if base.startswith("func_"):
+        return "srg16"
+    if base.startswith("method_"):
+        return "intermediary"
+    return "named"
+
+
+def validate_namespace(args, cls, field=None, method=None):
+    """防止把同源映射站另一列的语义名（如 field_6461）误当作生产 SRG 字段名。"""
+    source = getattr(args, "verified_source", None) or getattr(args, "method_source", None) or ""
+    cross = getattr(args, "cross_check_source", None)
+    if source.strip() and any(h in source.lower() for h in MAPPING_SITE_HINTS) and not (cross and cross.strip()):
+        die("映射站（mappings.dev / linkie 等）并列显示 obf/Yarn/MCP/official 多列，"
+            "单靠一列易误取语义名；必须用 --cross-check-source 提供第二个独立来源交叉核实"
+            "（推荐 " + OFFICIAL_TSRG_HINT + "）")
+
+    if not is_mc_java_class(cls):
+        return
+    namespace = getattr(args, "namespace", None)
+    if not namespace:
+        namespace = infer_namespace_from_method(getattr(args, "stack_method", None))
+    if not namespace:
+        return
+    if namespace not in NAMESPACE_SIGNATURES:
+        die("未知命名空间：" + namespace)
+    method_prefix, field_prefix, label = NAMESPACE_SIGNATURES[namespace]
+    if method and method_prefix and not normalize_method(method).split("(")[0].rsplit("/", 1)[-1].startswith(method_prefix):
+        die("方法名与声明的运行时命名空间不符：" + method + " 不属于 " + label + "（方法前缀应为 " + method_prefix + "）")
+    if field and field_prefix and not field.startswith(field_prefix):
+        hints = ""
+        if field.startswith("field_") and field_prefix == "f_":
+            hints = ("；检测到 field_<id> 是 MCP 语义名，不是 Forge 1.17+ 生产 SRG 字段名。"
+                     "请取 " + OFFICIAL_TSRG_HINT + " 中同类的 f_<id>_ 字段，"
+                     "并保证与崩溃栈 m_<id>_ 方法同体系")
+        elif field.startswith("f_") and field_prefix == "field_":
+            hints = ("；检测到 f_<id>_ 是 1.17+ 官方/SRG 字段名，与本命名空间不符，"
+                     "请核对 Forge ≤1.16.5 或 Fabric intermediary 的 field_<id> 列")
+        die("字段名与目标运行时命名空间不符：" + field + " 不属于 " + label +
+            "（字段前缀应为 " + field_prefix + "）" + hints)
+
+
+def add_namespace_args(parser):
+    parser.add_argument("--namespace", choices=sorted(NAMESPACE_SIGNATURES),
+                        help="目标 JVM 实际加载的命名空间：srg17(Forge 1.17+ 的 m_/f_)、"
+                             "official(Mojang 1.14–1.20.4 的 m_/f_)、srg16(func_/field_)、"
+                             "intermediary(Fabric 的 method_/field_)、named(语义名)；"
+                             "与 --stack-method 二选一，优先用崩溃栈实际方法名")
+    parser.add_argument("--stack-method", help="崩溃栈中目标类的实际方法名（如 m_186081_ / func_75774_a / method_6275），"
+                                             "用于自动判定运行时命名空间并校验字段名同体系")
+    parser.add_argument("--mc-version", help="实例 Minecraft 版本（如 1.20.1）；用于命名空间与版本交叉提示")
+    parser.add_argument("--cross-check-source", help="第二个独立核实来源（映射站多列并列时必填，"
+                                                   "如官方 MCPConfig joined.tsrg 或用户 jar javap）")
 
 
 def agent_arg(jar, body):
@@ -209,12 +291,14 @@ def main():
     p.add_argument("--phase", required=True, choices=["static", "nonstatic"])
     p.add_argument("--verified-source", help="字段名核实的公开来源（必填，缺失则输出「字段名未核实」并停止）")
     add_common(p)
+    add_namespace_args(p)
 
     p = sub.add_parser("inject", help="注入方法模式（全局开关 inject_method）")
     p.add_argument("--class", dest="cls", required=True)
     p.add_argument("--method", required=True, help="方法名或方法名+描述符，描述符里的 ; 写成 ?")
     p.add_argument("--method-source", required=True, help="方法名核实的公开来源")
     add_common(p)
+    add_namespace_args(p)
 
     p = sub.add_parser("local", help="局部变量模式（local_var_index）")
     p.add_argument("--class", dest="cls", required=True)
@@ -224,6 +308,7 @@ def main():
     p.add_argument("--match-index", type=int, default=-1, help="第几个匹配 ASTORE，0 起；默认 -1 全部")
     p.add_argument("--verified-source", help="字段名核实的公开来源（必填，缺失则输出「字段名未核实」并停止）")
     add_common(p)
+    add_namespace_args(p)
 
     p = sub.add_parser("two-pass", help="容器模式 + 注入方法模式两趟（互斥，分两次启动；CME 定位修改者只需容器一趟，用 two-pass 前先确认确有方法层目标）")
     p.add_argument("--class", dest="cls", required=True, help="容器字段所在类")
@@ -235,12 +320,14 @@ def main():
     p.add_argument("--inject-method", required=True)
     p.add_argument("--method-source", required=True)
     add_common(p)
+    add_namespace_args(p)
 
     p = sub.add_parser("dump-classes", help="导出指定类注入后的 .class（多个 -javaagent，一次启动）")
     p.add_argument("--target", dest="targets", action="append", required=True,
                    help="<类内部名>;<方法名或方法名+描述符>；只写类名时默认取 <clinit>")
     p.add_argument("--class-source", help="目标类/方法来源说明（可选）")
     add_common(p)
+    add_namespace_args(p)
 
     args = parser.parse_args()
     targets = []
@@ -268,23 +355,39 @@ def main():
     if args.boot_classpath:
         note += " 目标为 bootstrap 层类：agent jar + asm + gson 必须在 -Xbootclasspath/a:；Windows 用 ;、Unix 用 :；路径按报送方实例实际库路径，不用本机路径核对。"
 
+    source_note = getattr(args, "verified_source", None) or getattr(args, "method_source", None) or getattr(args, "class_source", None)
+    if args.cross_check_source:
+        source_note = (source_note or "未注明主来源") + "；交叉核实：" + args.cross_check_source
+    ns_note = ""
+    if args.namespace:
+        ns_note = "运行时命名空间：" + args.namespace
+    elif args.stack_method:
+        ns_note = "运行时命名空间（据 " + args.stack_method + " 推定）：" + str(
+            infer_namespace_from_method(args.stack_method) or "语义名")
+    if args.mc_version:
+        ns_note += ("；MC " + args.mc_version) if ns_note else ("MC " + args.mc_version)
+    source_note = (source_note or "") + ("；" + ns_note if ns_note else "")
+
     if args.mode == "container":
         verify_field_name(args.field, args.verified_source)
+        validate_namespace(args, args.cls, field=args.field)
         body = ";".join([normalize_class(args.cls), args.field, args.type, args.phase])
-        render("容器模式", jar, body, props, args.verified_source, note)
+        render("容器模式", jar, body, props, source_note, note)
     elif args.mode == "inject":
+        validate_namespace(args, args.cls, method=args.method)
         body = ";".join([normalize_class(args.cls), normalize_method(args.method)])
         render("注入方法模式", jar, body, props + ["-Dcme_suck_my_duck.inject_method=true"],
-               args.method_source, note)
+               source_note, note)
     elif args.mode == "local":
         verify_field_name(args.field if hasattr(args, "field") else "local", args.verified_source)
+        validate_namespace(args, args.cls, field=args.field, method=args.method)
         if args.index < 0:
             die("local_var_index 不能为负")
         local_props = list(props) + ["-Dcme_suck_my_duck.local_var_index=" + str(args.index)]
         if args.match_index != -1:
             local_props.append("-Dcme_suck_my_duck.match_local_index=" + str(args.match_index))
         body = ";".join([normalize_class(args.cls), normalize_method(args.method), args.type])
-        render("局部变量模式", jar, body, local_props, args.verified_source, note)
+        render("局部变量模式", jar, body, local_props, source_note, note)
     elif args.mode == "dump-classes":
         dump_props = [p for p in props if not p.startswith("-Dcme_suck_my_duck.output_class_binary=")]
         dump_props += ["-Dcme_suck_my_duck.output_class_binary=true",
@@ -303,11 +406,12 @@ def main():
         )
     else:
         verify_field_name(args.field, args.verified_source)
+        validate_namespace(args, args.cls, field=args.field)
         body1 = ";".join([normalize_class(args.cls), args.field, args.type, args.phase])
         body2 = ";".join([normalize_class(args.inject_cls), normalize_method(args.inject_method)])
-        render("第 1 趟：容器模式", jar, body1, props, args.verified_source)
+        render("第 1 趟：容器模式", jar, body1, props, source_note)
         render("第 2 趟：注入方法模式", jar, body2,
-               props + ["-Dcme_suck_my_duck.inject_method=true"], args.method_source,
+               props + ["-Dcme_suck_my_duck.inject_method=true"], source_note,
                "两趟必须分别启动，不得合并到同一次 JVM；-Dcme_suck_my_duck.inject_method 是全局开关。"
                "注意：CME／IOOBE 定位修改者只需第 1 趟（容器模式的 [Modify] 记录自带线程名与栈），"
                "第 2 趟仅用于确有方法入口／返回值目标时。" + note)

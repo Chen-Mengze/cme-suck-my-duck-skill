@@ -71,13 +71,19 @@ agent_created: true
 字段名与描述符只允许来自四个指定来源：目标 MOD 或 MC 的公开代码仓库、用户 jar 的 `javap`、linkie、mappings.dev；**本 Skill 不自带已核实条目，必须从上述来源现场核实**。**禁止凭记忆写 SRG / intermediary / official 名**——写错不会报错，只会静默不插桩。
 
 - 核实不成功时输出「字段名未核实」并停止生成参数，不猜名字。
-- 调用脚本必须传 `--verified-source`（注明四个来源之一及具体出处），脚本会把来源写进输出以便复核。
+- 调用脚本必须传 `--verified-source`（注明四个来源之一及具体出处）；**以 mappings.dev／linkie 等映射站为主来源时，必须再传 `--cross-check-source` 给出第二个独立来源**（MinecraftForge 官方 MCPConfig `config/joined.tsrg` 的 srg 列，或用户 jar `javap`），脚本会把主来源、交叉来源、命名空间与 MC 版本一并回显以便复核。
 - 方法名同样需要来源：`--method-source` 注明公开源码或反编译出处。
 - 校验字段静态性与描述符：源码 `WrapContainerTransformer` 会比对字段实际 descriptor 与所选 `Type` 的 descriptor、static 标志，不符时记 FATAL 并停止日志线程。字段descriptor 对照表见 `references/usage.md`。
 
-### 2.1 命名空间与导出优先（硬门槛补充）
+### 2.1 命名空间消歧与导出优先（硬门槛补充）
 
-- 类名／方法名必须与目标 JVM **实际加载的命名空间**一致。生产环境常被重映射：上报日志栈里显示的名字优先于公开映射站的任一列（重映射加载器环境通常是全限定类名与 `m_*` 方法名，而非 obf 单字母名与 obf 描述符）。只从映射站抄 obf 列会静默不插桩。
+- 类名／方法名／字段名必须与目标 JVM **实际加载的命名空间**一致。生产环境常被重映射：上报日志栈里显示的名字优先于公开映射站的任一列（重映射加载器环境通常是全限定类名与 `m_*` 方法名，而非 obf 单字母名与 obf 描述符）。只从映射站抄 obf 列会静默不插桩。
+- **字段与方法必须同体系（强制）**：从崩溃栈目标类的方法名前缀反推运行时命名空间，字段名前缀必须与之匹配，完整对照表见 `references/recipes.md`「命名空间消歧与交叉校验」：
+  - Forge 1.17+ 生产 SRG（崩溃栈 `m_<id>_`）→ 字段必须是 `f_<id>_`；**`field_<id>` 是 MCP 语义名，仅用于开发反编译，运行时不存在，禁止使用**；
+  - Forge ≤1.16.5 生产 SRG（`func_<id>`）→ 字段 `field_<id>`；
+  - Fabric intermediary（`method_<id>`）→ 字段 `field_<id>`；
+  - Mojang 官方编号映射（`m_<id>_`）→ 字段 `f_<id>_`。
+- **生成参数前必须用 `--stack-method <崩溃栈目标类方法名>`（或 `--namespace`）并配 `--cross-check-source` 运行脚本**，脚本会做机械校验：命名空间不符、或映射站单源未交叉核实，直接拒绝生成。禁止绕过脚本手写含未消歧字段名的 `-javaagent` 参数。
 - 无法确认运行时命名空间、或只需核对「实际执行体长什么样」时，不要手写 `inject`／`container` 目标；改用 `dump-classes` + `output_class_binary=true` 导出整份类。`<clinit>` 是 JVM 规范名、与映射无关，作为类选择器合法，不代表要追踪静态初始化逻辑。
 - 导出目标选择通用规则：崩溃栈顶／次帧所在类，加上同一调用链上被同一批 mixin／coremod／transformer 改写的相邻类；不要只盯单帧静态源码。
 - 产物是各 transformer 处理完的 `.class`；复现后要求收集游戏目录**所有** `.class`（含生成辅助类），不只目标类。措辞限定补采、非修复。
@@ -99,7 +105,7 @@ agent_created: true
 - 类名：源码会把 `.` 替换成 `/`，可传点分全限定名或内部名；README 说的「用 `\` 代替 `.`」是错的，应使用 `/`。
 - 方法参数：源码把 `?` 替换成 `;`，描述符可写成 `launch([Ljava.lang.String?)V`；只写方法名会命中全部同名重载，写「方法名+描述符」才精确。
 - **输出顺序固定（便于阅读）**：`-Xbootclasspath/a:`（若有）在最前，所有 `-Dcme_suck_my_duck.*` 随后，**`-javaagent:CMESuckMyDuck-<version>.jar` 永远在结尾**；多目标导出时多条 `-javaagent` 连续排在结尾。生成器已强制此顺序，手写参数时也照此排。
-- 脚本接受全部 `-D` 选项：`--log-level`、`--asm-api-version`、`--file-max-entries`、`--log-wait-time`、`--whitelist-constructor-stacktrace`、`--ignore-threads`、`--signature-filter`、`--log-strategy`、`--transform-to-thread-safe`、`--output-class-binary`、`--inject-directly-return`、`--trace-id-updater`、`--trace-message-factory`、`--stop-logging-if-exception-created`，另有 `--boot-classpath`（bootstrap 层类必填）。默认即可；**鸵鸟模式 `transform_to_thread_safe` 是唯一禁用项：非用户明确说明用于实际规避问题则永不启用，也不用于排查；脚本要求同时传 `--user-confirmed-workaround` 才生成**。
+- 脚本接受全部 `-D` 选项：`--log-level`、`--asm-api-version`、`--file-max-entries`、`--log-wait-time`、`--whitelist-constructor-stacktrace`、`--ignore-threads`、`--signature-filter`、`--log-strategy`、`--transform-to-thread-safe`、`--output-class-binary`、`--inject-directly-return`、`--trace-id-updater`、`--trace-message-factory`、`--stop-logging-if-exception-created`，另有 `--boot-classpath`（bootstrap 层类必填）、命名空间防呆四件套 `--namespace`／`--stack-method`／`--mc-version`／`--cross-check-source`（见 2.1）。默认即可；**鸵鸟模式 `transform_to_thread_safe` 是唯一禁用项：非用户明确说明用于实际规避问题则永不启用，也不用于排查；脚本要求同时传 `--user-confirmed-workaround` 才生成**。
 
 #### 必须掌握的行为参数
 
@@ -129,31 +135,36 @@ agent_created: true
 ```bash
 # 1) 只关心 Map 的 put/remove 且写入 null 的场景，降低日志量
 python build_agent_args.py container \
-  --class <类内部名> --field <字段名> --type Map --phase nonstatic \
-  --verified-source "公开代码仓库 <URL>" \
+  --class <类内部名> --field <与崩溃栈方法同体系的字段名> --type Map --phase nonstatic \
+  --stack-method "<崩溃栈目标类方法名>" --mc-version <MC版本> \
+  --verified-source "公开代码仓库 <URL>" --cross-check-source "<第二独立来源>" \
   --signature-filter "put(Object, Object);remove(Object)" --log-strategy NULL
 
 # 2) 导出插桩后的类，确认注入是否真的落到目标类
 python build_agent_args.py container \
-  --class <类内部名> --field <字段名> --type List --phase static \
+  --class <类内部名> --field <与崩溃栈方法同体系的字段名> --type List --phase static \
+  --stack-method "<崩溃栈目标类方法名>" \
   --verified-source "用户 jar javap" --output-class-binary true
 
 # 3) 方法入口 + 返回值追踪：记录指定方法的返回值作为 Trace 消息
 python build_agent_args.py inject \
-  --class <类内部名> --method "<方法名+描述符>" --method-source "<来源>" \
+  --class <类内部名> --method "<与运行时命名空间一致的方法名+描述符>" --method-source "<来源>" \
+  --stack-method "<崩溃栈目标类方法名>" \
   --trace-id-updater "<类内部名>;<方法>" \
   --trace-message-factory "<opcode>;<类内部名>;<方法>;<返回类型>;<isInterface>"
 
 # 4) 短时隔离实验：让目标方法直接返回，不写 Trace 日志
 python build_agent_args.py inject \
-  --class <类内部名> --method "<方法名>()V" --method-source "公开代码仓库 <URL>" \
+  --class <类内部名> --method "<与运行时命名空间一致的方法名>()V" --method-source "公开代码仓库 <URL>" \
+  --stack-method "<崩溃栈目标类方法名>" \
   --inject-directly-return true
 
 # 5) 每实例一份的高频容器：白名单只包装崩溃实体/目标类的实例 + 抬高轮转阈值
 python build_agent_args.py container \
   --class <容器所在类内部名> \
-  --field <已核实字段名> --type Set --phase nonstatic \
-  --verified-source "<四个合法来源及出处>" \
+  --field <与崩溃栈方法同体系的已核实字段名> --type Set --phase nonstatic \
+  --stack-method "<崩溃栈目标类方法名>" --mc-version <MC版本> \
+  --verified-source "<四个合法来源及出处>" --cross-check-source "<第二独立来源>" \
   --whitelist-constructor-stacktrace "<崩溃栈上持有者类全限定名>" \
   --file-max-entries 50000
 ```
@@ -246,5 +257,5 @@ python build_agent_args.py inject \
 ## 资源
 
 - `references/usage.md`：源码逐项核对后的参数、系统属性、类型/描述符、日志轮转与 README 过期点对照。
-- `references/recipes.md`：字段目标核实规范（不自带已核实条目；必须从四个指定来源现场核实并注明出处，未核实目标禁止凭记忆写入）。
+- `references/recipes.md`：字段目标核实规范（不自带已核实条目；必须从四个指定来源现场核实并注明出处，未核实目标禁止凭记忆写入），含「命名空间消歧与交叉校验」对照表、官方 `joined.tsrg` 核实流程与 MCP 语义名误取反例。
 - `scripts/build_agent_args.py`：参数生成与校验；先核实字段再运行。`dump-classes` 子命令专用于多目标 `.class` 导出。
