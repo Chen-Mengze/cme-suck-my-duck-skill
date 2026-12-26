@@ -25,7 +25,7 @@
 | 某函数被谁调用、何时调用、调用时状态 | `inject` + `trace_message_factory` / `trace_id_updater` |
 | 某容器谁在写、是否边遍历边改 | `container` / `local` + `log_strategy` / `signature_filter` |
 | 某方法副作用是否是问题根源 | `inject_directly_return` 短时隔离实验（非修复） |
-| 日志太多或太少 | `log_level`、`signature_filter`、`ignore_threads` 等降噪／补充 |
+| 日志太多或太少 | `log_level`、`signature_filter`、`ignore_threads`、`whitelist_constructor_stacktrace`、`file_max_entries` 等降噪／补充；每实例一份的高频容器（每实体/每区块各持一份）先用 `whitelist_constructor_stacktrace` 限定包装实例，再抬高 `file_max_entries`，不以 `signature_filter` 砍迭代记录 |
 
 **CME 单趟原则**：`ConcurrentModificationException` / 迭代器失效类崩溃，容器模式一趟即为完整证据（每条 `[Modify]` 记录自带线程名与调用栈），默认不追加注入趟。
 

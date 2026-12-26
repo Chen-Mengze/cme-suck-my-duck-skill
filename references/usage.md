@@ -59,9 +59,9 @@ README 声称「目前只支持 List / Set / Map / Int2ObjectMap / Object2IntMap
 |---|---|---|
 | `-Dcme_suck_my_duck.log_level=<int>` | `1` | `0`=DEBUG，记录查询类调用（如 `Map#get`、`Set#containsAll`）；默认只记 INFO 以上。日志量会显著变大，取证时通常保持默认。 |
 | `-Dcme_suck_my_duck.asm_api_version=<int>` | `9`（ASM9） | 代码用 `level << 16` 构造 ASM API；老 MC（如 1.12.2）设 `5`。 |
-| `-Dcme_suck_my_duck.file_max_entries=<int>` | `1000` | 每写满 1000 条把 `CMESuckMyDuck.log` 改名为 `CMESuckMyDuck-old.log`，再新建 `.log`；判读时两份都要上传。 |
+| `-Dcme_suck_my_duck.file_max_entries=<int>` | `1000` | 每写满 N 条把 `CMESuckMyDuck.log` 改名为 `CMESuckMyDuck-old.log`（REPLACE_EXISTING，只保留新旧两份），再新建 `.log`；判读时两份都要上传。高频容器复现窗口长时调大到 `50000`（见 3.1）。 |
 | `-Dcme_suck_my_duck.log_wait_time=<ms>` | `500` | 日志线程刷盘间隔。 |
-| `-Dcme_suck_my_duck.whitelist_constructor_stacktrace=<str>` | `null`（不过滤） | 只有容器构造栈中出现该子串才包装；源码为 `null` 时全放行，设空串等价于全放行。 |
+| `-Dcme_suck_my_duck.whitelist_constructor_stacktrace=<str>` | `null`（不过滤） | 判定点在 `Log.canWrap()`，由 `Containers.newWrappedXxx()` 在**每次构造包装对象时**调用：取 `Thread.currentThread().getStackTrace()`，逐帧 `element.toString().contains(子串)`，任一帧命中才返回 `true` 并包装，否则原样返回原容器（**静默不包装、无日志**）。`null` 全放行，空串等价全放行。子串取崩溃栈上持有容器/创建容器的类的全限定名（`StackTraceElement.toString()` 形如 `类全名.方法(文件:行)`）；`nonstatic` 字段在构造链 `PUTFIELD` 上包装，故要求赋值发生在目标类的构造链上（如子类 `<init>` → 父类 `<init>` 内 `new 容器(...)`，栈上含子类帧）。 |
 | `-Dcme_suck_my_duck.ignore_threads=<name1>;<name2>` | 空数组 | 按线程名**精确相等**忽略（如 `Server thread`），分号分隔；取证时不要设置，否则会丢证据。 |
 | `-Dcme_suck_my_duck.log_strategy=<name>` | `ALL` | 按被写入值过滤：`ALL` / `NULL` / `NOT_NULL` / `ONE` / `ZERO` / `NEGATIVE_ONE` / `TRUE` / `FALSE`。README 未记载。 |
 | `-Dcme_suck_my_duck.signature_filter=<sig>;<sig>` | `null`（全部） | 只输出精确签名，如 `put(Object, Object)`、`remove(Object)`、`iterator()`；以 `AbstractWrappedContainer.logModify/logQuery/logIteration` 中的字符串为准。README 未记载。 |
@@ -74,6 +74,16 @@ README 声称「目前只支持 List / Set / Map / Int2ObjectMap / Object2IntMap
 | `-Dcme_suck_my_duck.local_var_index=<int>` | `null` | 切到局部变量模式，agentArg 为 `<类>;<方法>;<类型>`；负数被拒绝。 |
 | `-Dcme_suck_my_duck.match_local_index=<int>` | `-1`（每个匹配 ASTORE 都包） | 同一槽位被多次 ASTORE 复用时，指定第几个（0 起）匹配项。 |
 | `-Dcme_suck_my_duck.stop_logging_if_exception_created=<bool>` | `true` | 默认 `TracedException` 创建时调用 `logger.fatal` 写出并停止日志线程；设 `false` 才**继续**记录。README 写成「false 停止记录」，与代码相反。 |
+
+## 3.1 高频多实例容器的降噪顺序（源码依据）
+
+**场景**：目标字段是每实例一份的高频容器（宿主类被大量实例化，如每个实体各持一份，并随实体 tick 每 tick 迭代一次）。
+
+1. **先 `whitelist_constructor_stacktrace=<持有者类全限定名>`**：`Log.canWrap()` 只对命中构造栈的实例包装（`Containers.newWrappedSet` 等），其余实例原样返回——**唯一能减少被包装实例数的开关**，不产生任何日志开销。子串取崩溃栈上持有该容器的实体/目标类全限定名，构造链上必须真有该类帧。
+2. **再抬高 `file_max_entries=50000`**：白名单后仍有每 tick 迭代记录，默认 1000 条轮转会把早期写入冲进 `-old.log` 并最终丢弃；`50000` 足以覆盖复现窗口。`CMESuckMyDuck.log` + `CMESuckMyDuck-old.log` 两份共约 2×N 条。
+3. **不要首选 `signature_filter`**：它只过滤日志、不减实例；`WrappedSet` 的 `iterator()`／`spliterator()` 走 `logIteration` 且 `logAnyway()`，砍掉后丢失 `[Iteration]` 与「边遍历边改」先后顺序证据。`log_strategy` 对 `logAnyway()` 同样无效。
+4. 白名单未命中时表现为：日志无该类 `Found class` / `Injected.` / `Type.construct`，且无任何 `[Modify]`——属未包装，不得判为「无竞争」。
+5. `file_max_entries` 计数是日志线程 `lines` 变量，按写入条数（每次 `writeTo` 一行条目）计，不按文本行数。
 
 ## 4. 日志与判读
 
@@ -95,24 +105,34 @@ README 声称「目前只支持 List / Set / Map / Int2ObjectMap / Object2IntMap
 
 ## 6. 导出特定类字节码（output_class_binary 标准流程）
 
-**规则：凡需查看特定类字节码，就用本 agent 导出 `.class`，不靠日志或记忆推断。** 用户示例（Modrinth 1.2.0）：
+**规则：凡需查看特定类字节码，就用本 agent 导出 `.class`，不靠日志或记忆推断。** 通用流程（目标类按样本现选，无固定清单）：
 
-1. 下载 `https://modrinth.com/mod/cme-is-bad/version/1.2.0`，把 `CMESuckMyDuck-1.2.0.jar` 放进 `mods/`，**不要更改文件名**。
-2. 在游戏设置的「Java 虚拟机参数」中加入（不含引号）：
+1. 安装：下载 `https://modrinth.com/mod/cme-is-bad/version/1.2.0`，把 `CMESuckMyDuck-1.2.0.jar` 放进 `mods/`，**不要更改文件名**；实例实际部署其他版本时用实际文件名（下文 `<实例版本>`）。
+2. 选目标类：栈顶类、次帧类，及同一调用链上被同一批 mixin/coremod/transformer 改写的相邻类（含内部类 `$N`）；类名用运行时命名空间内部名（日志栈显示的名字；`a/b/C` 或 `a.b.C` 均由脚本转为内部名）。只写类名默认补 `;<clinit>`（类选择器，与映射无关）；需要核对具体方法时写 `<类>;<方法名或方法名+描述符>`。
+3. 生成并加入游戏「Java 虚拟机参数」（不含引号），每个 `--target` 对应结尾一条 `-javaagent`，条数按目标数增减：
+
+```bash
+python build_agent_args.py dump-classes \
+  --jar mods/CMESuckMyDuck-<实例版本>.jar \
+  --target "<类A内部名>;<clinit>" \
+  --target "<类B内部名>;<clinit>" \
+  --target "<类C内部名>;<clinit>"
+```
+
+生成参数形态（`output_class_binary=true` + `inject_method=true` 固定在前，多条 `-javaagent` 连续排在结尾）：
 
 ```
--Dcme_suck_my_duck.output_class_binary=true -Dcme_suck_my_duck.inject_method=true -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/screens/Screen;<clinit> -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/screens/inventory/CraftingScreen;<clinit> -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/screens/recipebook/RecipeBookComponent;<clinit> -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/screens/recipebook/RecipeBookPage;<clinit> -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/components/AbstractWidget;<clinit> -javaagent:mods/CMESuckMyDuck-1.2.0.jar=net/minecraft/client/gui/screens/recipebook/RecipeButton;<clinit>
+-Dcme_suck_my_duck.output_class_binary=true -Dcme_suck_my_duck.inject_method=true -javaagent:mods/CMESuckMyDuck-<实例版本>.jar=<类A内部名>;<clinit> -javaagent:mods/CMESuckMyDuck-<实例版本>.jar=<类B内部名>;<clinit> -javaagent:mods/CMESuckMyDuck-<实例版本>.jar=<类C内部名>;<clinit>
 ```
 
-3. 再次启动游戏，等问题出现；在游戏文件夹中找到**所有扩展名为 `.class` 的文件**打包上传。
+4. 复现后在游戏工作目录收集**所有 `.class` 文件**（含生成辅助类）打包上传。
 
 要点：
 
-- `<clinit>` 是 JVM 规范的静态初始化方法名，`InjectLogTransformer` 的 `name.equals(methodName)` 会命中它，作为注入目标合法。
+- `<clinit>` 是 JVM 规范的静态初始化方法名，`InjectLogTransformer` 的 `name.equals(methodName)` 会命中它，作为注入目标合法；它只是类选择器，与命名空间/映射无关。
 - 多个 `-javaagent` 共用全局 `-D`，所以本流程固定 `inject_method=true`，每条 agentArg 都是 `<类>;<方法>`；不同模式的 agent 不能混在同一次启动。
 - 导出发生在各 transformer 的 `transform()` 末尾（`Containers.OUTPUT_CLASS_BINARY` 分支），因此产物是**注入后**的字节码；该 agent 不提供原始字节码 dump。
-- 对应脚本命令：`python build_agent_args.py dump-classes --jar mods/CMESuckMyDuck-1.2.0.jar --target "<类>;<方法>" ...`；只写类名时默认补 `;<clinit>`。
-- 导出目标按「栈顶／次帧类 + 同一调用链上被同一批注入器改写的相邻类」选取；`<clinit>` 只是类选择器，与映射命名空间无关。产物是变换后的整份类，收集**所有** `.class` 而非仅目标类。
+- 产物是变换后的整份类，收集**所有** `.class` 而非仅目标类；占位符不得原样交付，也不得把任何一次样本的类清单写死在本 skill 里。
 
 ## 7. bootstrap 层类插桩（`java.*`）
 
